@@ -1360,7 +1360,7 @@ void UndoAction::addTo(QWidget* widget)
 {
     if (widget->inherits("QToolBar")) {
         actionChanged();
-        connect(action(), &QAction::changed, this, &UndoAction::actionChanged);
+        connect(action(), &QAction::changed, this, &UndoAction::actionChanged, Qt::UniqueConnection);
         widget->addAction(_toolAction);
     }
     else {
@@ -1413,7 +1413,7 @@ void RedoAction::addTo(QWidget* widget)
 {
     if (widget->inherits("QToolBar")) {
         actionChanged();
-        connect(action(), &QAction::changed, this, &RedoAction::actionChanged);
+        connect(action(), &QAction::changed, this, &RedoAction::actionChanged, Qt::UniqueConnection);
         widget->addAction(_toolAction);
     }
     else {

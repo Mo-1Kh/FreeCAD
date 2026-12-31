@@ -139,6 +139,7 @@
 #include "Navigation/GestureNavigationStyle.h"
 #include "Navigation/SiemensNXNavigationStyle.h"
 #include "Selection.h"
+#include "Shell/ShellManager.h"
 #include "SoDevicePixelRatioElement.h"
 #include "SoFCDB.h"
 #include "SoFCInteractiveElement.h"
@@ -2089,8 +2090,8 @@ void View3DInventorViewer::updateFPSLabel()
     fpsCounter->adjustSize();
 
     // position, bottom left, accounting for left-side overlay widgets
-    ParameterGrp::handle hGrpOverlayL = App::GetApplication().GetParameterGroupByPath(
-        "User parameter:BaseApp/MainWindow/DockWindows/OverlayLeft"
+    ParameterGrp::handle hGrpOverlayL = ShellManager::instance()->dockWindowsGroup()->GetGroup(
+        "OverlayLeft"
     );
     int xOffset = hGrpOverlayL->GetASCII("Widgets", "").empty() ? 10 : fpsCounter->width() + 20;
     fpsCounter->move(xOffset, height() - fpsCounter->height() - 5);

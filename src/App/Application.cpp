@@ -2475,6 +2475,7 @@ void parseProgramOptions(int ac, char ** av, const std::string& exe, boost::prog
     ("disable-addon", boost::program_options::value< std::vector<std::string> >()->composing(),"Disable a given addon.")
     ("single-instance", "Allow to run a single instance of the application")
     ("safe-mode", "Force enable safe mode")
+    ("ui-shell", boost::program_options::value<std::string>(), "Selects the user interface shell for this session (Classic or Modern)")
     ("pass", boost::program_options::value< std::vector<std::string> >()->multitoken(), "Ignores the following arguments and pass them through to be used by a script")
     ;
 
@@ -2674,6 +2675,10 @@ void processProgramOptions(const boost::program_options::variables_map& vm, std:
 
     if (vm.contains("hidden")) {
         mConfig["StartHidden"] = "1";
+    }
+
+    if (vm.contains("ui-shell")) {
+        mConfig["UIShell"] = vm["ui-shell"].as<std::string>();
     }
 
     if (vm.contains("write-log")) {

@@ -122,6 +122,8 @@ public:
     static PyObject* sExec_loop                (PyObject *self, PyObject *args);
     static PyObject* sSetupWithoutGUI          (PyObject *self, PyObject *args);
     static PyObject* sEmbedToWindow            (PyObject *self, PyObject *args);
+    static PyObject* sActiveShell              (PyObject *self, PyObject *args);
+    static PyObject* sListShells               (PyObject *self, PyObject *args);
     // clang-format on
 };
 

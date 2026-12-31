@@ -27,6 +27,7 @@
 #include "Workbench.h"
 #include "DockWindowManager.h"
 #include "MenuManager.h"
+#include "Shell/ShellManager.h"
 #include "ToolBarManager.h"
 
 using namespace Gui;
@@ -60,6 +61,7 @@ WorkbenchManager::~WorkbenchManager()
     ToolBarManager::destruct();
     // ToolBoxManager::destruct();
     DockWindowManager::destruct();
+    ShellManager::destruct();
 }
 
 Workbench* WorkbenchManager::createWorkbench(const std::string& name, std::string_view className)

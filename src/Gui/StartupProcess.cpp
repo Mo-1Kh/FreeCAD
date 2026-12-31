@@ -54,6 +54,7 @@
 #include "Language/Translator.h"
 #include "Dialogs/DlgVersionMigrator.h"
 #include "FreeCADStyle.h"
+#include "Shell/ShellManager.h"
 
 #include <App/Application.h>
 #include <App/ApplicationDirectories.h>
@@ -223,8 +224,10 @@ void StartupPostProcess::execute()
     checkOpenGL();
     loadOpenInventor();
     setBranding();
+    ShellManager::instance()->installForMainWindow(mainWindow);
     showMainWindow();
     activateWorkbench();
+    ShellManager::instance()->markStartupComplete();
     checkParameters();
     checkVersionMigration();
 }

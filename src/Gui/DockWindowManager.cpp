@@ -37,6 +37,7 @@
 #include "DockWindowManager.h"
 #include "MainWindow.h"
 #include "OverlayManager.h"
+#include "Shell/ShellManager.h"
 
 
 using namespace Gui;
@@ -184,11 +185,19 @@ void DockWindowManager::destruct()
 DockWindowManager::DockWindowManager()
 {
     d = new DockWindowManagerP;
-    d->_hPref = App::GetApplication().GetUserParameter().GetGroup("BaseApp/MainWindow/DockWindows");
+    d->_hPref = ShellManager::instance()->dockWindowsGroup();
 
     auto grp = App::GetApplication().GetUserParameter().GetGroup("BaseApp/Preferences/DockWindows");
     if (grp->GetBool("ActivateOverlay", true)) {
         setupOverlayManagement();
+    }
+}
+
+void DockWindowManager::updateParameterGroup()
+{
+    d->_hPref = ShellManager::instance()->dockWindowsGroup();
+    if (isOverlayActivated()) {
+        d->_dockWidgetEventFilter.cursorMargin = d->_hPref->GetInt("CursorMargin", 5);
     }
 }
 
@@ -616,11 +625,7 @@ void DockWindowManager::saveState()
 
 void DockWindowManager::loadState()
 {
-    ParameterGrp::handle hPref = App::GetApplication()
-                                     .GetUserParameter()
-                                     .GetGroup("BaseApp")
-                                     ->GetGroup("MainWindow")
-                                     ->GetGroup("DockWindows");
+    ParameterGrp::handle hPref = d->_hPref;
     const QList<DockWindowItem>& dockItems = d->_dockWindowItems.dockWidgets();
     for (QList<DockWindowItem>::ConstIterator it = dockItems.begin(); it != dockItems.end(); ++it) {
         QDockWidget* dw = findDockWidget(d->_dockedWindows, it->name);

@@ -1452,6 +1452,43 @@ bool CmdSketcherViewSection::isActive()
     return isSketchInEdit(getActiveGuiDocument());
 }
 
+namespace
+{
+struct GridSpaceWidget: public QWidget
+{
+    explicit GridSpaceWidget(QWidget* parent)
+        : QWidget(parent)
+    {}
+
+    QCheckBox* gridShow {nullptr};
+    QCheckBox* gridAutoSpacing {nullptr};
+    QCheckBox* snapToGrid {nullptr};
+    QLabel* sizeLabel {nullptr};
+    Gui::QuantitySpinBox* gridSizeBox {nullptr};
+};
+
+struct SnapSpaceWidget: public QWidget
+{
+    explicit SnapSpaceWidget(QWidget* parent)
+        : QWidget(parent)
+    {}
+
+    QCheckBox* snapToObjects {nullptr};
+    QLabel* angleLabel {nullptr};
+    Gui::QuantitySpinBox* snapAngle {nullptr};
+};
+
+struct RenderingOrderWidget: public QWidget
+{
+    explicit RenderingOrderWidget(QWidget* parent)
+        : QWidget(parent)
+    {}
+
+    QLabel* label {nullptr};
+    QListWidget* list {nullptr};
+};
+}  // namespace
+
 /* Grid tool */
 GridSpaceAction::GridSpaceAction(QObject* parent)
     : QWidgetAction(parent)
@@ -1462,86 +1499,102 @@ GridSpaceAction::GridSpaceAction(QObject* parent)
 void GridSpaceAction::updateWidget()
 {
     auto* sketchView = getView();
+    if (!sketchView) {
+        return;
+    }
 
-    if (sketchView) {
+    auto updateCheckBox = [](QCheckBox* checkbox, bool value) {
+        auto checked = checkbox->checkState() == Qt::Checked;
 
-        auto updateCheckBox = [](QCheckBox* checkbox, bool value) {
-            auto checked = checkbox->checkState() == Qt::Checked;
+        if (value != checked) {
+            const QSignalBlocker blocker(checkbox);
+            checkbox->setChecked(value);
+        }
+    };
 
-            if (value != checked) {
-                const QSignalBlocker blocker(checkbox);
-                checkbox->setChecked(value);
-            }
-        };
+    auto updateCheckBoxFromProperty = [updateCheckBox](QCheckBox* checkbox,
+                                                       App::PropertyBool& property) {
+        updateCheckBox(checkbox, property.getValue());
+    };
 
-        auto updateCheckBoxFromProperty = [updateCheckBox](QCheckBox* checkbox,
-                                                            App::PropertyBool& property) {
-            auto propvalue = property.getValue();
+    ParameterGrp::handle hGrp = getParameterPath();
+    const bool snapGrid = hGrp->GetBool("SnapToGrid", false);
+    const double gridSize = sketchView->GridSize.getValue();
 
-            updateCheckBox(checkbox, propvalue);
-        };
-
-        updateCheckBoxFromProperty(gridShow, sketchView->ShowGrid);
-
-        updateCheckBoxFromProperty(gridAutoSpacing, sketchView->GridAuto);
-
-        ParameterGrp::handle hGrp = getParameterPath();
-        updateCheckBox(snapToGrid, hGrp->GetBool("SnapToGrid", false));
-
-        gridSizeBox->setValue(sketchView->GridSize.getValue());
+    for (QWidget* created : createdWidgets()) {
+        auto* w = static_cast<GridSpaceWidget*>(created);
+        updateCheckBoxFromProperty(w->gridShow, sketchView->ShowGrid);
+        updateCheckBoxFromProperty(w->gridAutoSpacing, sketchView->GridAuto);
+        updateCheckBox(w->snapToGrid, snapGrid);
+        const QSignalBlocker blocker(w->gridSizeBox);
+        w->gridSizeBox->setValue(gridSize);
     }
 }
 
 void GridSpaceAction::languageChange()
 {
-    gridShow->setText(tr("Display grid"));
-    gridShow->setToolTip(tr("Toggles the visibility of the grid in the active sketch"));
-    gridShow->setStatusTip(gridAutoSpacing->toolTip());
+    for (QWidget* created : createdWidgets()) {
+        auto* w = static_cast<GridSpaceWidget*>(created);
+        w->gridShow->setText(tr("Display grid"));
+        w->gridShow->setToolTip(tr("Toggles the visibility of the grid in the active sketch"));
 
-    gridAutoSpacing->setText(tr("Grid auto-spacing"));
-    gridAutoSpacing->setToolTip(tr("Automatically adjusts the grid spacing based on the zoom level"));
-    gridAutoSpacing->setStatusTip(gridAutoSpacing->toolTip());
+        w->gridAutoSpacing->setText(tr("Grid auto-spacing"));
+        w->gridAutoSpacing->setToolTip(
+            tr("Automatically adjusts the grid spacing based on the zoom level"));
+        w->gridAutoSpacing->setStatusTip(w->gridAutoSpacing->toolTip());
+        w->gridShow->setStatusTip(w->gridAutoSpacing->toolTip());
 
-    sizeLabel->setText(tr("Spacing"));
-    gridSizeBox->setToolTip(tr("Distance between two subsequent grid lines"));
+        w->sizeLabel->setText(tr("Spacing"));
+        w->gridSizeBox->setToolTip(tr("Distance between two subsequent grid lines"));
 
-    snapToGrid->setText(tr("Snap to grid"));
-    snapToGrid->setToolTip(
-        tr("New points will snap to the nearest grid line.\nPoints must be set closer than a "
-            "fifth of the grid spacing to a grid line to snap."));
-    snapToGrid->setStatusTip(snapToGrid->toolTip());
+        w->snapToGrid->setText(tr("Snap to grid"));
+        w->snapToGrid->setToolTip(
+            tr("New points will snap to the nearest grid line.\nPoints must be set closer than a "
+               "fifth of the grid spacing to a grid line to snap."));
+        w->snapToGrid->setStatusTip(w->snapToGrid->toolTip());
+    }
 }
 
 QWidget* GridSpaceAction::createWidget(QWidget* parent)
 {
-    gridShow = new QCheckBox();
+    auto* gridSizeW = new GridSpaceWidget(parent);
+    gridSizeW->gridShow = new QCheckBox(gridSizeW);
+    gridSizeW->gridAutoSpacing = new QCheckBox(gridSizeW);
+    gridSizeW->snapToGrid = new QCheckBox(gridSizeW);
+    gridSizeW->sizeLabel = new QLabel(gridSizeW);
 
-    gridAutoSpacing = new QCheckBox();
+    gridSizeW->gridSizeBox = new Gui::QuantitySpinBox(gridSizeW);
+    gridSizeW->gridSizeBox->setProperty("unit", QVariant(QStringLiteral("mm")));
+    gridSizeW->gridSizeBox->setObjectName(QStringLiteral("gridSize"));
+    gridSizeW->gridSizeBox->setMaximum(99999999.0);
+    gridSizeW->gridSizeBox->setMinimum(0.001);
 
-    snapToGrid = new QCheckBox();
-
-    sizeLabel = new QLabel();
-
-    gridSizeBox = new Gui::QuantitySpinBox();
-    gridSizeBox->setProperty("unit", QVariant(QStringLiteral("mm")));
-    gridSizeBox->setObjectName(QStringLiteral("gridSize"));
-    gridSizeBox->setMaximum(99999999.0);
-    gridSizeBox->setMinimum(0.001);
-
-    QWidget* gridSizeW = new QWidget(parent);
     auto* layout = new QGridLayout(gridSizeW);
-    layout->addWidget(gridShow, 0, 0, 1, 2);
-    layout->addWidget(gridAutoSpacing, 1, 0, 1, 2);
-    layout->addWidget(snapToGrid, 2, 0, 1, 2);
-    layout->addWidget(sizeLabel, 3, 0);
-    layout->addWidget(gridSizeBox, 3, 1);
+    layout->addWidget(gridSizeW->gridShow, 0, 0, 1, 2);
+    layout->addWidget(gridSizeW->gridAutoSpacing, 1, 0, 1, 2);
+    layout->addWidget(gridSizeW->snapToGrid, 2, 0, 1, 2);
+    layout->addWidget(gridSizeW->sizeLabel, 3, 0);
+    layout->addWidget(gridSizeW->gridSizeBox, 3, 1);
 
-    languageChange();
+    gridSizeW->gridShow->setText(tr("Display grid"));
+    gridSizeW->gridShow->setToolTip(tr("Toggles the visibility of the grid in the active sketch"));
+    gridSizeW->gridAutoSpacing->setText(tr("Grid auto-spacing"));
+    gridSizeW->gridAutoSpacing->setToolTip(
+        tr("Automatically adjusts the grid spacing based on the zoom level"));
+    gridSizeW->gridAutoSpacing->setStatusTip(gridSizeW->gridAutoSpacing->toolTip());
+    gridSizeW->gridShow->setStatusTip(gridSizeW->gridAutoSpacing->toolTip());
+    gridSizeW->sizeLabel->setText(tr("Spacing"));
+    gridSizeW->gridSizeBox->setToolTip(tr("Distance between two subsequent grid lines"));
+    gridSizeW->snapToGrid->setText(tr("Snap to grid"));
+    gridSizeW->snapToGrid->setToolTip(
+        tr("New points will snap to the nearest grid line.\nPoints must be set closer than a "
+           "fifth of the grid spacing to a grid line to snap."));
+    gridSizeW->snapToGrid->setStatusTip(gridSizeW->snapToGrid->toolTip());
 
 #if QT_VERSION >= QT_VERSION_CHECK(6,7,0)
-    QObject::connect(gridShow, &QCheckBox::checkStateChanged, [this](int state) {
+    QObject::connect(gridSizeW->gridShow, &QCheckBox::checkStateChanged, [this](int state) {
 #else
-    QObject::connect(gridShow, &QCheckBox::stateChanged, [this](int state) {
+    QObject::connect(gridSizeW->gridShow, &QCheckBox::stateChanged, [this](int state) {
 #endif
         auto* sketchView = getView();
 
@@ -1552,9 +1605,9 @@ QWidget* GridSpaceAction::createWidget(QWidget* parent)
     });
 
 #if QT_VERSION >= QT_VERSION_CHECK(6,7,0)
-    QObject::connect(gridAutoSpacing, &QCheckBox::checkStateChanged, [this](int state) {
+    QObject::connect(gridSizeW->gridAutoSpacing, &QCheckBox::checkStateChanged, [this](int state) {
 #else
-    QObject::connect(gridAutoSpacing, &QCheckBox::stateChanged, [this](int state) {
+    QObject::connect(gridSizeW->gridAutoSpacing, &QCheckBox::stateChanged, [this](int state) {
 #endif
         auto* sketchView = getView();
 
@@ -1565,22 +1618,22 @@ QWidget* GridSpaceAction::createWidget(QWidget* parent)
     });
 
 #if QT_VERSION >= QT_VERSION_CHECK(6,7,0)
-    QObject::connect(snapToGrid, &QCheckBox::checkStateChanged, [this](int state) {
+    QObject::connect(gridSizeW->snapToGrid, &QCheckBox::checkStateChanged, [this](int state) {
 #else
-    QObject::connect(snapToGrid, &QCheckBox::stateChanged, [this](int state) {
+    QObject::connect(gridSizeW->snapToGrid, &QCheckBox::stateChanged, [this](int state) {
 #endif
         ParameterGrp::handle hGrp = this->getParameterPath();
         hGrp->SetBool("SnapToGrid", state == Qt::Checked);
     });
 
-    QObject::connect(gridSizeBox,
-                        qOverload<double>(&Gui::QuantitySpinBox::valueChanged),
-                        [this](double val) {
-                            auto* sketchView = getView();
-                            if (sketchView) {
-                                sketchView->GridSize.setValue(val);
-                            }
-                        });
+    QObject::connect(gridSizeW->gridSizeBox,
+                     qOverload<double>(&Gui::QuantitySpinBox::valueChanged),
+                     [this](double val) {
+                         auto* sketchView = getView();
+                         if (sketchView) {
+                             sketchView->GridSize.setValue(val);
+                         }
+                     });
 
     return gridSizeW;
 }
@@ -1707,7 +1760,6 @@ SnapSpaceAction::SnapSpaceAction(QObject* parent)
 
 void SnapSpaceAction::updateWidget(bool snapenabled)
 {
-
     auto updateCheckBox = [](QCheckBox* checkbox, bool value) {
         auto checked = checkbox->checkState() == Qt::Checked;
 
@@ -1727,60 +1779,74 @@ void SnapSpaceAction::updateWidget(bool snapenabled)
     };
 
     ParameterGrp::handle hGrp = getParameterPath();
+    const bool snapObjects = hGrp->GetBool("SnapToObjects", true);
+    const double snapAngleVal = hGrp->GetFloat("SnapAngle", 5.0);
 
-    updateCheckBox(snapToObjects, hGrp->GetBool("SnapToObjects", true));
-
-    updateSpinBox(snapAngle, hGrp->GetFloat("SnapAngle", 5.0));
-
-    snapToObjects->setEnabled(snapenabled);
-    angleLabel->setEnabled(snapenabled);
-    snapAngle->setEnabled(snapenabled);
+    for (QWidget* created : createdWidgets()) {
+        auto* w = static_cast<SnapSpaceWidget*>(created);
+        updateCheckBox(w->snapToObjects, snapObjects);
+        updateSpinBox(w->snapAngle, snapAngleVal);
+        w->snapToObjects->setEnabled(snapenabled);
+        w->angleLabel->setEnabled(snapenabled);
+        w->snapAngle->setEnabled(snapenabled);
+    }
 }
 
 void SnapSpaceAction::languageChange()
 {
-    snapToObjects->setText(tr("Snap to objects"));
-    snapToObjects->setToolTip(tr("New points will snap to the currently preselected object. It "
-                                    "will also snap to the middle of lines and arcs."));
-    snapToObjects->setStatusTip(snapToObjects->toolTip());
+    for (QWidget* created : createdWidgets()) {
+        auto* w = static_cast<SnapSpaceWidget*>(created);
+        w->snapToObjects->setText(tr("Snap to objects"));
+        w->snapToObjects->setToolTip(
+            tr("New points will snap to the currently preselected object. It "
+               "will also snap to the middle of lines and arcs."));
+        w->snapToObjects->setStatusTip(w->snapToObjects->toolTip());
 
-    angleLabel->setText(tr("Snap angle"));
-    snapAngle->setToolTip(
-        tr("Angular step for tools that use 'Snap at angle'. Hold Ctrl to "
-            "enable 'Snap at angle'. The angle starts from the positive X axis of the sketch."));
+        w->angleLabel->setText(tr("Snap angle"));
+        w->snapAngle->setToolTip(
+            tr("Angular step for tools that use 'Snap at angle'. Hold Ctrl to "
+               "enable 'Snap at angle'. The angle starts from the positive X axis of the sketch."));
+    }
 }
 
 QWidget* SnapSpaceAction::createWidget(QWidget* parent)
 {
-    snapToObjects = new QCheckBox();
+    auto* snapW = new SnapSpaceWidget(parent);
+    snapW->snapToObjects = new QCheckBox(snapW);
+    snapW->angleLabel = new QLabel(snapW);
 
-    angleLabel = new QLabel();
+    snapW->snapAngle = new Gui::QuantitySpinBox(snapW);
+    snapW->snapAngle->setProperty("unit", QVariant(QStringLiteral("deg")));
+    snapW->snapAngle->setObjectName(QStringLiteral("snapAngle"));
+    snapW->snapAngle->setMaximum(99999999.0);
+    snapW->snapAngle->setMinimum(0);
 
-    snapAngle = new Gui::QuantitySpinBox();
-    snapAngle->setProperty("unit", QVariant(QStringLiteral("deg")));
-    snapAngle->setObjectName(QStringLiteral("snapAngle"));
-    snapAngle->setMaximum(99999999.0);
-    snapAngle->setMinimum(0);
-
-    QWidget* snapW = new QWidget(parent);
     auto* layout = new QGridLayout(snapW);
-    layout->addWidget(snapToObjects, 0, 0, 1, 2);
-    layout->addWidget(angleLabel, 1, 0);
-    layout->addWidget(snapAngle, 1, 1);
+    layout->addWidget(snapW->snapToObjects, 0, 0, 1, 2);
+    layout->addWidget(snapW->angleLabel, 1, 0);
+    layout->addWidget(snapW->snapAngle, 1, 1);
 
-    languageChange();
+    snapW->snapToObjects->setText(tr("Snap to objects"));
+    snapW->snapToObjects->setToolTip(
+        tr("New points will snap to the currently preselected object. It "
+           "will also snap to the middle of lines and arcs."));
+    snapW->snapToObjects->setStatusTip(snapW->snapToObjects->toolTip());
+    snapW->angleLabel->setText(tr("Snap angle"));
+    snapW->snapAngle->setToolTip(
+        tr("Angular step for tools that use 'Snap at angle'. Hold Ctrl to "
+           "enable 'Snap at angle'. The angle starts from the positive X axis of the sketch."));
 
 #if QT_VERSION >= QT_VERSION_CHECK(6,7,0)
-    QObject::connect(snapToObjects, &QCheckBox::checkStateChanged, [this](int state) {
+    QObject::connect(snapW->snapToObjects, &QCheckBox::checkStateChanged, [this](int state) {
 #else
-    QObject::connect(snapToObjects, &QCheckBox::stateChanged, [this](int state) {
+    QObject::connect(snapW->snapToObjects, &QCheckBox::stateChanged, [this](int state) {
 #endif
         ParameterGrp::handle hGrp = this->getParameterPath();
         hGrp->SetBool("SnapToObjects", state == Qt::Checked);
     });
 
     QObject::connect(
-        snapAngle, qOverload<double>(&Gui::QuantitySpinBox::valueChanged), [this](double val) {
+        snapW->snapAngle, qOverload<double>(&Gui::QuantitySpinBox::valueChanged), [this](double val) {
             ParameterGrp::handle hGrp = this->getParameterPath();
             hGrp->SetFloat("SnapAngle", val);
         });
@@ -1952,24 +2018,30 @@ void RenderingOrderAction::updateWidget()
         }
     };
 
-    {
-        QSignalBlocker block(this);
-        list->clear();
+    auto populateList = [&](QListWidget* listWidget) {
+        const QSignalBlocker block(listWidget);
+        listWidget->clear();
 
-        QListWidgetItem* itemTop = new QListWidgetItem;
+        auto* itemTop = new QListWidgetItem;
         itemTop->setData(Qt::UserRole, QVariant(topid));
         itemTop->setText(idToText(topid));
-        list->insertItem(0, itemTop);
+        listWidget->insertItem(0, itemTop);
 
-        QListWidgetItem* itemMid = new QListWidgetItem;
+        auto* itemMid = new QListWidgetItem;
         itemMid->setData(Qt::UserRole, QVariant(midid));
         itemMid->setText(idToText(midid));
-        list->insertItem(1, itemMid);
+        listWidget->insertItem(1, itemMid);
 
-        QListWidgetItem* itemLow = new QListWidgetItem;
+        auto* itemLow = new QListWidgetItem;
         itemLow->setData(Qt::UserRole, QVariant(lowid));
         itemLow->setText(idToText(lowid));
-        list->insertItem(2, itemLow);
+        listWidget->insertItem(2, itemLow);
+    };
+
+    for (QWidget* created : createdWidgets()) {
+        auto* w = static_cast<RenderingOrderWidget*>(created);
+        w->label->setText(tr("Rendering order"));
+        populateList(w->list);
     }
 }
 
@@ -1980,46 +2052,67 @@ void RenderingOrderAction::languageChange()
 
 QWidget* RenderingOrderAction::createWidget(QWidget* parent)
 {
-    list = new QListWidget();
-    list->setDragDropMode(QAbstractItemView::InternalMove);
-    list->setDefaultDropAction(Qt::MoveAction);
-    list->setSelectionMode(QAbstractItemView::SingleSelection);
-    list->setDragEnabled(true);
-    list->setFixedSize(200, 50);
+    auto* renderingWidget = new RenderingOrderWidget(parent);
+    renderingWidget->list = new QListWidget(renderingWidget);
+    renderingWidget->list->setDragDropMode(QAbstractItemView::InternalMove);
+    renderingWidget->list->setDefaultDropAction(Qt::MoveAction);
+    renderingWidget->list->setSelectionMode(QAbstractItemView::SingleSelection);
+    renderingWidget->list->setDragEnabled(true);
+    renderingWidget->list->setFixedSize(200, 50);
 
-
-    QWidget* renderingWidget = new QWidget(parent);
-    auto* label = new QLabel(tr("Rendering order"), renderingWidget);
+    renderingWidget->label = new QLabel(tr("Rendering order"), renderingWidget);
     auto* layout = new QVBoxLayout(renderingWidget);
-    layout->addWidget(label);
-    layout->addWidget(list);
+    layout->addWidget(renderingWidget->label);
+    layout->addWidget(renderingWidget->list);
 
-    languageChange();
+    auto hGrp = getParameterPath();
+    const int topid = hGrp->GetInt("TopRenderGeometryId", 1);
+    const int midid = hGrp->GetInt("MidRenderGeometryId", 2);
+    const int lowid = hGrp->GetInt("LowRenderGeometryId", 3);
+    auto idToText = [](int id) -> QString {
+        switch (id) {
+        case 1:
+            return tr("Normal geometry");
+        case 2:
+            return tr("Construction geometry");
+        case 3:
+            return tr("External geometry");
+        default:
+            return tr("Unknown geometry");
+        }
+    };
+    const int ids[3] = {topid, midid, lowid};
+    for (int i = 0; i < 3; ++i) {
+        auto* item = new QListWidgetItem;
+        item->setData(Qt::UserRole, QVariant(ids[i]));
+        item->setText(idToText(ids[i]));
+        renderingWidget->list->insertItem(i, item);
+    }
 
-    // Handle change in the order of the list entries
-    QObject::connect(list->model(),
-                        &QAbstractItemModel::rowsMoved,
-                        [this](const QModelIndex& sourceParent,
-                            int sourceStart,
-                            int sourceEnd,
-                            const QModelIndex& destinationParent,
-                            int destinationRow) {
-                            Q_UNUSED(sourceParent)
-                            Q_UNUSED(sourceStart)
-                            Q_UNUSED(sourceEnd)
-                            Q_UNUSED(destinationParent)
-                            Q_UNUSED(destinationRow)
+    QListWidget* listWidget = renderingWidget->list;
+    QObject::connect(listWidget->model(),
+                     &QAbstractItemModel::rowsMoved,
+                     [this, listWidget](const QModelIndex& sourceParent,
+                                        int sourceStart,
+                                        int sourceEnd,
+                                        const QModelIndex& destinationParent,
+                                        int destinationRow) {
+                         Q_UNUSED(sourceParent)
+                         Q_UNUSED(sourceStart)
+                         Q_UNUSED(sourceEnd)
+                         Q_UNUSED(destinationParent)
+                         Q_UNUSED(destinationRow)
 
-                            int topid = list->item(0)->data(Qt::UserRole).toInt();
-                            int midid = list->item(1)->data(Qt::UserRole).toInt();
-                            int lowid = list->item(2)->data(Qt::UserRole).toInt();
+                         int top = listWidget->item(0)->data(Qt::UserRole).toInt();
+                         int mid = listWidget->item(1)->data(Qt::UserRole).toInt();
+                         int low = listWidget->item(2)->data(Qt::UserRole).toInt();
 
-                            auto hGrp = getParameterPath();
+                         auto grp = getParameterPath();
 
-                            hGrp->SetInt("TopRenderGeometryId", topid);
-                            hGrp->SetInt("MidRenderGeometryId", midid);
-                            hGrp->SetInt("LowRenderGeometryId", lowid);
-                        });
+                         grp->SetInt("TopRenderGeometryId", top);
+                         grp->SetInt("MidRenderGeometryId", mid);
+                         grp->SetInt("LowRenderGeometryId", low);
+                     });
 
     return renderingWidget;
 }

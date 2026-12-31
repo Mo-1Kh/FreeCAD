@@ -105,6 +105,8 @@
 #include "Selection.h"
 #include "SelectionFilterPy.h"
 #include "SelectionModulePy.h"
+#include "Shell/ShellCommands.h"
+#include "Shell/ShellPy.h"
 #include "SoQtOffscreenRendererPy.h"
 #include "SpaceMouseParameter.h"
 #include "SplitView3DInventor.h"
@@ -609,6 +611,7 @@ Application::Application(bool GUIenabled)
 
         // PySide additions
         PyModule_AddObject(module, "PySideUic", Base::Interpreter().addModule(new PySideUicModule));
+        PyModule_AddObject(module, "Shell", Base::Interpreter().addModule(new ShellPyModule));
 
         ExpressionBindingPy::init_type();
         Base::Interpreter().addType(ExpressionBindingPy::type_object(),
@@ -1045,6 +1048,7 @@ void Application::createStandardOperations()
     Gui::CreateStructureCommands();
     Gui::CreateTestCommands();
     Gui::CreateLinkCommands();
+    Gui::CreateShellCommands();
 }
 
 void Application::slotNewDocument(const App::Document& Doc, bool isMainDoc)

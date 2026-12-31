@@ -310,6 +310,10 @@ generate_module_from_py(
     FreeCADGui.PySideUic
     PySideUic_MODULE_GENERATED_SRCS
 )
+generate_module_from_py(
+    FreeCADGui.Shell
+    Shell_MODULE_GENERATED_SRCS
+)
 
 generate_embed_from_py(FreeCADGuiInit GuiInitScript.h)
 generate_embed_from_py(FreeCADGuiTest GuiTestScript.h)
@@ -324,6 +328,7 @@ SET(FreeCADGui_Pyi_SRCS
     Workbench.pyi
     FreeCADGui.module.pyi
     FreeCADGui.Selection.module.pyi
+    FreeCADGui.Shell.module.pyi
     Selection/SelectionObject.pyi
     Document.pyi
     LinkView.pyi
@@ -1227,8 +1232,20 @@ SET(Workbench_CPP_SRCS
     OverlayWidgets.cpp
     MenuManager.cpp
     PythonWorkbenchPyImp.cpp
+    Shell/Modern/ModernPresenter.cpp
+    Shell/Modern/RibbonPanel.cpp
+    Shell/Modern/RibbonTabBar.cpp
+    Shell/Modern/RibbonTheme.cpp
+    Shell/Modern/RibbonWidget.cpp
+    Shell/Modern/ShellModelBuilder.cpp
+    Shell/Modern/WorkbenchPicker.cpp
+    Shell/ShellCommands.cpp
+    Shell/ShellManager.cpp
+    Shell/ShellPy.cpp
+    Shell/ShellSwitchButton.cpp
     ToolBarAreaWidget.cpp
     ToolBarManager.cpp
+    ToolBarPresenter.cpp
     ToolBoxManager.cpp
     Workbench.cpp
     WorkbenchFactory.cpp
@@ -1243,8 +1260,22 @@ SET(Workbench_SRCS
     OverlayManager.h
     OverlayWidgets.h
     MenuManager.h
+    Shell/Modern/ModernPresenter.h
+    Shell/Modern/RibbonPanel.h
+    Shell/Modern/RibbonTabBar.h
+    Shell/Modern/RibbonTheme.h
+    Shell/Modern/RibbonWidget.h
+    Shell/Modern/ShellModel.h
+    Shell/Modern/ShellModelBuilder.h
+    Shell/Modern/WorkbenchPicker.h
+    Shell/ShellCommands.h
+    Shell/ShellManager.h
+    Shell/ShellPy.h
+    Shell/ShellSwitchButton.h
+    Shell/ToolbarSnapshot.h
     ToolBarAreaWidget.h
     ToolBarManager.h
+    ToolBarPresenter.h
     ToolBoxManager.h
     Workbench.h
     WorkbenchFactory.h
@@ -1278,6 +1309,7 @@ SOURCE_GROUP("Selection" FILES ${Selection_SRCS})
 SET(FreeCADGui_CPP_SRCS
     ${FreeCADGui_MODULE_GENERATED_SRCS}
     ${PySideUic_MODULE_GENERATED_SRCS}
+    ${Shell_MODULE_GENERATED_SRCS}
     Application.cpp
     ApplicationPy.cpp
     AutoSaver.cpp

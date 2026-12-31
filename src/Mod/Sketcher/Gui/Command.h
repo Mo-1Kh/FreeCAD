@@ -27,16 +27,12 @@
 
 #include <Base/Parameter.h>
 
-class QCheckBox;
-class QLabel;
 class QWidget;
 class QObject;
-class QListWidget;
 
 namespace Gui
 {
 class Command;
-class QuantitySpinBox;
 }  // namespace Gui
 
 namespace SketcherGui
@@ -61,13 +57,6 @@ private:
     ViewProviderSketch* getView();
 
     ParameterGrp::handle getParameterPath();
-
-private:
-    QCheckBox* gridShow;
-    QCheckBox* gridAutoSpacing;
-    QCheckBox* snapToGrid;
-    QLabel* sizeLabel;
-    Gui::QuantitySpinBox* gridSizeBox;
 };
 
 
@@ -86,11 +75,6 @@ protected:
 
 private:
     ParameterGrp::handle getParameterPath();
-
-private:
-    QCheckBox* snapToObjects;
-    QLabel* angleLabel;
-    Gui::QuantitySpinBox* snapAngle;
 };
 
 
@@ -109,9 +93,6 @@ protected:
 
 private:
     ParameterGrp::handle getParameterPath();
-
-private:
-    QListWidget* list;
 };
 
 }  // namespace SketcherGui

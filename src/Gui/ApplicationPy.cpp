@@ -72,6 +72,7 @@
 #include "MainWindowPy.h"
 #include "PythonEditor.h"
 #include "PythonWrapper.h"
+#include "Shell/ShellManager.h"
 #include "SoFCDB.h"
 #include "SplitView3DInventor.h"
 #include "StartupProcess.h"
@@ -2031,4 +2032,36 @@ PyObject* ApplicationPy::sResumeWaitCursor(PyObject* /*self*/, PyObject* args)
 
     WaitCursor::resume();
     Py_RETURN_NONE;
+}
+
+PyObject* ApplicationPy::sActiveShell(PyObject* /*self*/, PyObject* args)
+{
+    if (!PyArg_ParseTuple(args, "")) {
+        return nullptr;
+    }
+
+    PY_TRY
+    {
+        requirePythonMainThread("FreeCADGui.activeShell");
+        return Py::new_reference_to(Py::String(ShellManager::instance()->activeShellId()));
+    }
+    PY_CATCH;
+}
+
+PyObject* ApplicationPy::sListShells(PyObject* /*self*/, PyObject* args)
+{
+    if (!PyArg_ParseTuple(args, "")) {
+        return nullptr;
+    }
+
+    PY_TRY
+    {
+        requirePythonMainThread("FreeCADGui.listShells");
+        Py::List ret;
+        for (const std::string& shellId : ShellManager::instance()->availableShells()) {
+            ret.append(Py::String(shellId));
+        }
+        return Py::new_reference_to(ret);
+    }
+    PY_CATCH;
 }

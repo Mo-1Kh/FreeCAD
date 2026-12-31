@@ -49,6 +49,8 @@ public:
     void restore();
     /// save states
     void save();
+    /// Rebind per-shell dock overlay parameter groups
+    void updateParameterGroup();
     /// Retranslate text on language change
     void retranslate();
     /// Reload icon images

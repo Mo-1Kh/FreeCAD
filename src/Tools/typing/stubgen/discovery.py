@@ -82,6 +82,7 @@ KNOWN_PYMETHODDEF_MODULE_HINTS: dict[tuple[str, str], str] = {
 
 KNOWN_PYCXX_MODULE_HINTS: dict[tuple[str, str], str] = {
     ("src/Base/Translate.cpp", "__Translate__"): "FreeCAD.Qt",
+    ("src/Gui/Shell/ShellPy.cpp", "Shell"): "FreeCADGui.Shell",
     ("src/Gui/UiLoader.cpp", "PySideUic"): "FreeCADGui.PySideUic",
     ("src/Mod/Part/App/AppPartPy.cpp", "ShapeFix"): "Part.ShapeFix",
 }

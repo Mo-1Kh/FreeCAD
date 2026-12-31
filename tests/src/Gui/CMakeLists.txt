@@ -24,6 +24,8 @@ add_executable(Gui_tests_run
         StyleParameters/GradientTest.cpp
         StyleParameters/ColorShadingTest.cpp
         InputHintTest.cpp
+        Shell/RibbonCollapseTest.cpp
+        Shell/ShellModelBuilderTest.cpp
         ViewProviderDoubleClick.cpp
         NativeGesturePinchTest.cpp
         NavigationStylePinchTest.cpp

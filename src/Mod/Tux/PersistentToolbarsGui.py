@@ -32,6 +32,15 @@ timer = QtCore.QTimer()
 mw = Gui.getMainWindow()
 
 
+def _isClassicShell():
+    """Return True when the Classic UI shell is active."""
+
+    active_shell_fn = getattr(Gui, "activeShell", None)
+    if callable(active_shell_fn):
+        return active_shell_fn() == "Classic"
+    return True
+
+
 def isConnected(i):
     """Connect toolbar to onSave function."""
 
@@ -44,6 +53,9 @@ def isConnected(i):
 
 def onRestore(active):
     """Restore current workbench toolbars position."""
+
+    if not _isClassicShell():
+        return
 
     toolbars = {}
     tb = mw.findChildren(QtGui.QToolBar)
@@ -132,6 +144,9 @@ def onRestore(active):
 def onSave():
     """Save current workbench toolbars position."""
 
+    if not _isClassicShell():
+        return
+
     tb = mw.findChildren(QtGui.QToolBar)
     active = Gui.activeWorkbench().__class__.__name__
     p = App.ParamGet("User parameter:Tux/PersistentToolbars/User")
@@ -213,6 +228,9 @@ def onSave():
 def onWorkbenchActivated():
     """When workbench gets activated restore toolbar position."""
 
+    if not _isClassicShell():
+        return
+
     active = Gui.activeWorkbench().__class__.__name__
 
     if active:
@@ -223,6 +241,10 @@ def onWorkbenchActivated():
 
 def onStart():
     """Start persistent toolbars."""
+    if not _isClassicShell():
+        timer.stop()
+        return
+
     if mw.property("eventLoop"):
         start = False
         try:
@@ -241,9 +263,13 @@ def onStart():
 def onClose():
     """Remove system provided presets on FreeCAD close."""
 
+    if not _isClassicShell():
+        return
+
     p = App.ParamGet("User parameter:Tux/PersistentToolbars")
     p.RemGroup("System")
 
 
-timer.timeout.connect(onStart)
-timer.start(500)
+if _isClassicShell():
+    timer.timeout.connect(onStart)
+    timer.start(500)

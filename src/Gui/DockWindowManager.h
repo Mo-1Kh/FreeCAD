@@ -112,6 +112,7 @@ public:
 
     void saveState();
     void loadState();
+    void updateParameterGroup();
     void retranslate();
 
     bool isOverlayActivated() const;

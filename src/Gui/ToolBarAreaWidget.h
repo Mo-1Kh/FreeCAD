@@ -104,6 +104,10 @@ public:
 
     void saveState();
     void restoreState(const std::map<int, QToolBar*>& toolbars);
+    void setParameterGroup(const ParameterGrp::handle& hParam)
+    {
+        _hParam = hParam;
+    }
 
 private:
     QHBoxLayout* _layout;

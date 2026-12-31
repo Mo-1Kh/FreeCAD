@@ -23,14 +23,15 @@
 
 #pragma once
 
+#include <memory>
 #include <string>
+#include <vector>
 #include <fastsignals/signal.h>
 
 #include <QStringList>
 #include <QPointer>
 #include <QTimer>
 #include <QToolBar>
-#include <QPointer>
 
 #include <FCGlobal.h>
 #include <Base/Parameter.h>
@@ -44,6 +45,8 @@ namespace Gui
 {
 
 class ToolBarAreaWidget;
+class ToolBarPresenter;
+struct ToolbarSnapshot;
 enum class ToolBarArea;
 
 class GuiExport ToolBarItem
@@ -181,6 +184,21 @@ public:
     ToolBarArea toolBarArea(QWidget* toolBar) const;
     ToolBarAreaWidget* toolBarAreaWidget(QWidget* toolBar) const;
 
+    void setPresenter(std::unique_ptr<ToolBarPresenter> presenter);
+    ToolBarPresenter* presenter() const;
+
+    void setToolBarVisible(QToolBar* toolbar, bool visible);
+    bool isToolBarVisible(const QToolBar* toolbar) const;
+
+    bool isSettingUp() const
+    {
+        return _inSetup;
+    }
+
+    std::vector<ToolbarSnapshot> toolbarSnapshots() const;
+
+    fastsignals::signal<void()> signalSetupFinished;
+
 protected:
     void setup(ToolBarItem*, QToolBar*) const;
 
@@ -221,6 +239,7 @@ private:
 private:
     QStringList toolbarNames;
     static ToolBarManager* _instance;
+    std::unique_ptr<ToolBarPresenter> _presenter;
 
     QTimer timer;
     QTimer menuBarTimer;
@@ -240,6 +259,7 @@ private:
     int _statusBarIconSize = 0;
     int _menuBarIconSize = 0;
     bool blockRestore = false;
+    bool _inSetup = false;
 };
 
 }  // namespace Gui

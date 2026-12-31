@@ -39,6 +39,10 @@ SET(Test_SRCS
     TestSelectionVisual.py
     TestCornerAxisCrossVisual.py
     TestViewProviderLink.py
+    TestUiShellClassic.py
+    TestUiShellCoverage.py
+    TestUiShellIsolation.py
+    TestUiShellRecovery.py
 )
 
 SET(TestData_SRCS

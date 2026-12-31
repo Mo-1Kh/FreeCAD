@@ -133,12 +133,13 @@ void ToolBarAreaWidget::saveState()
 
 void ToolBarAreaWidget::restoreState(const std::map<int, QToolBar*>& toolbars)
 {
+    auto* mgr = ToolBarManager::getInstance();
     for (const auto& [index, toolbar] : toolbars) {
-        bool visible = toolbar->isVisible();
+        bool visible = mgr->isToolBarVisible(toolbar);
         getMainWindow()->removeToolBar(toolbar);
         toolbar->setOrientation(Qt::Horizontal);
         insertWidget(index, toolbar);
-        toolbar->setVisible(visible);
+        mgr->setToolBarVisible(toolbar, visible);
     }
 
     for (const auto& [name, visible] : _hParam->GetBoolMap()) {

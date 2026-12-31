@@ -104,6 +104,7 @@
 #include "PythonConsole.h"
 #include "ReportView.h"
 #include "SelectionView.h"
+#include "Shell/ShellManager.h"
 #include "SplashScreen.h"
 #include "StatusBarLabel.h"
 #include "ToolBarManager.h"
@@ -349,6 +350,10 @@ struct MainWindowP
     ParameterGrp::handle hGrp;
     bool _restoring = false;
     QTime _showNormal;
+    ParameterGrp::handle windowStateGroup() const
+    {
+        return ShellManager::instance()->windowStateGroup();
+    }
     void restoreWindowState(const QByteArray&);
 };
 
@@ -382,18 +387,19 @@ MainWindow::MainWindow(QWidget* parent, Qt::WindowFlags f)
 
     // global access
     instance = this;
+    ShellManager::instance()->resolveStartupShell();
 
     d->connParam = App::GetApplication().GetUserParameter().signalParamChanged.connect(
         [this](ParameterGrp* Param, ParameterGrp::ParamType, const char* Name, const char*) {
-            if (Param != d->hGrp || !Name) {
+            if (!Name) {
                 return;
             }
-            if (boost::equals(Name, "StatusBar")) {
+            if (Param == d->hGrp && boost::equals(Name, "StatusBar")) {
                 if (auto sb = getMainWindow()->statusBar()) {
                     sb->setVisible(d->hGrp->GetBool("StatusBar", sb->isVisible()));
                 }
             }
-            else if (boost::equals(Name, "MainWindowState")) {
+            else if (Param == d->windowStateGroup() && boost::equals(Name, "MainWindowState")) {
                 OverlayManager::instance()->reload(OverlayManager::ReloadMode::ReloadPause);
                 d->restoreStateTimer.start(100);
             }
@@ -412,7 +418,9 @@ MainWindow::MainWindow(QWidget* parent, Qt::WindowFlags f)
 
     d->restoreStateTimer.setSingleShot(true);
     connect(&d->restoreStateTimer, &QTimer::timeout, [this]() {
-        d->restoreWindowState(QByteArray::fromBase64(d->hGrp->GetASCII("MainWindowState").c_str()));
+        d->restoreWindowState(
+            QByteArray::fromBase64(d->windowStateGroup()->GetASCII("MainWindowState").c_str())
+        );
         ToolBarManager::getInstance()->restoreState();
         OverlayManager::instance()->reload(OverlayManager::ReloadMode::ReloadResume);
     });
@@ -1937,6 +1945,8 @@ void MainWindow::delayedStartup()
         safeModePopup.exec();
     }
 
+    ShellManager::instance()->notifyFallbackIfInteractive(this);
+
 #ifdef Q_OS_MAC
     // Register QuickLook extensions on first launch
     registerQuickLookExtensions();
@@ -2140,7 +2150,10 @@ void MainWindow::loadWindowSettings()
     winSize = config.value(QStringLiteral("Size"), winSize).toSize();
     bool max = config.value(QStringLiteral("Maximized"), false).toBool();
     bool showStatusBar = config.value(QStringLiteral("StatusBar"), true).toBool();
-    QByteArray windowState = config.value(QStringLiteral("MainWindowState")).toByteArray();
+    QByteArray windowState;
+    if (ShellManager::instance()->isClassicActive()) {
+        windowState = config.value(QStringLiteral("MainWindowState")).toByteArray();
+    }
     config.endGroup();
 
     // Read stored values from user parameters
@@ -2151,7 +2164,8 @@ void MainWindow::loadWindowSettings()
     }
     max = d->hGrp->GetBool("Maximized", max);
     showStatusBar = d->hGrp->GetBool("StatusBar", showStatusBar);
-    if (auto wstate = d->hGrp->GetASCII("MainWindowState"); !wstate.empty()) {
+    ParameterGrp::handle hWinState = d->windowStateGroup();
+    if (auto wstate = hWinState->GetASCII("MainWindowState"); !wstate.empty()) {
         windowState = QByteArray::fromBase64(wstate.c_str());
     }
 
@@ -2246,7 +2260,8 @@ void MainWindowP::restoreWindowState(const QByteArray& windowState)
 
     fastsignals::shared_connection_block blocker(connParam);
     // as a notification for user code on window state restore
-    hGrp->SetBool("WindowStateRestored", !hGrp->GetBool("WindowStateRestored", false));
+    ParameterGrp::handle hWinState = windowStateGroup();
+    hWinState->SetBool("WindowStateRestored", !hWinState->GetBool("WindowStateRestored", false));
 }
 
 void MainWindow::saveWindowSettings(bool canDelay)
@@ -2263,7 +2278,7 @@ void MainWindow::saveWindowSettings(bool canDelay)
     fastsignals::shared_connection_block blocker(d->connParam);
     d->hGrp->SetBool("Maximized", this->isMaximized());
     d->hGrp->SetBool("StatusBar", this->statusBar()->isVisible());
-    d->hGrp->SetASCII("MainWindowState", this->saveState().toBase64().constData());
+    d->windowStateGroup()->SetASCII("MainWindowState", this->saveState().toBase64().constData());
 
     std::ostringstream ss;
     QRect rect(this->pos(), this->size());

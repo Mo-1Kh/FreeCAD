@@ -331,6 +331,12 @@ def listWorkbenches() -> dict[str, Workbench]:
 def activeWorkbench() -> Workbench:
     """Return the currently active workbench."""
 
+def activeShell() -> str:
+    """Return the identifier of the active user interface shell."""
+
+def listShells() -> list[str]:
+    """Return the identifiers of the available user interface shells."""
+
 # Resources, icons, and locale
 def addResourcePath(path: _Pathish, /) -> None:
     """Register an additional GUI resource search path."""

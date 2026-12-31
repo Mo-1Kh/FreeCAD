@@ -32,6 +32,7 @@
 #include <QToolBar>
 #include <QToolButton>
 #include <QStyleOption>
+#include <QWidgetAction>
 
 
 #include <boost/algorithm/string/predicate.hpp>
@@ -40,6 +41,9 @@
 
 #include "ToolBarManager.h"
 #include "ToolBarAreaWidget.h"
+#include "ToolBarPresenter.h"
+#include "Shell/ShellSwitchButton.h"
+#include "Shell/ToolbarSnapshot.h"
 #include "Application.h"
 #include "Command.h"
 #include "MainWindow.h"
@@ -192,7 +196,7 @@ void ToolBar::undock()
 
         setWindowFlags(Qt::Tool | Qt::FramelessWindowHint | Qt::X11BypassWindowManagerHint);
         adjustSize();
-        setVisible(true);
+        ToolBarManager::getInstance()->setToolBarVisible(this, true);
     }
 
     Q_EMIT topLevelChanged(true);
@@ -397,6 +401,7 @@ void ToolBarManager::destruct()
 }
 
 ToolBarManager::ToolBarManager()
+    : _presenter(std::make_unique<ClassicToolBarPresenter>())
 {
     setupParameters();
     setupStatusBar();
@@ -413,14 +418,47 @@ ToolBarManager::ToolBarManager()
 
 ToolBarManager::~ToolBarManager() = default;
 
+void ToolBarManager::setPresenter(std::unique_ptr<ToolBarPresenter> presenter)
+{
+    if (!presenter) {
+        presenter = std::make_unique<ClassicToolBarPresenter>();
+    }
+    _presenter = std::move(presenter);
+    setupParameters();
+    if (statusBarAreaWidget) {
+        statusBarAreaWidget->setParameterGroup(hStatusBar);
+    }
+    if (menuBarLeftAreaWidget) {
+        menuBarLeftAreaWidget->setParameterGroup(hMenuBarLeft);
+    }
+    if (menuBarRightAreaWidget) {
+        menuBarRightAreaWidget->setParameterGroup(hMenuBarRight);
+    }
+}
+
+ToolBarPresenter* ToolBarManager::presenter() const
+{
+    return _presenter.get();
+}
+
+void ToolBarManager::setToolBarVisible(QToolBar* toolbar, bool visible)
+{
+    _presenter->setToolBarVisible(toolbar, visible);
+}
+
+bool ToolBarManager::isToolBarVisible(const QToolBar* toolbar) const
+{
+    return _presenter->isToolBarVisible(toolbar);
+}
+
 void ToolBarManager::setupParameters()
 {
     auto& mgr = App::GetApplication().GetUserParameter();
     hGeneral = mgr.GetGroup("BaseApp/Preferences/General");
-    hStatusBar = mgr.GetGroup("BaseApp/MainWindow/StatusBar");
-    hMenuBarRight = mgr.GetGroup("BaseApp/MainWindow/MenuBarRight");
-    hMenuBarLeft = mgr.GetGroup("BaseApp/MainWindow/MenuBarLeft");
-    hPref = mgr.GetGroup("BaseApp/MainWindow/Toolbars");
+    hStatusBar = _presenter->layoutGroup(ToolBarPresenter::LayoutGroup::StatusBar);
+    hMenuBarRight = _presenter->layoutGroup(ToolBarPresenter::LayoutGroup::MenuBarRight);
+    hMenuBarLeft = _presenter->layoutGroup(ToolBarPresenter::LayoutGroup::MenuBarLeft);
+    hPref = _presenter->layoutGroup(ToolBarPresenter::LayoutGroup::Toolbars);
 }
 
 void ToolBarManager::setupStatusBar()
@@ -458,16 +496,29 @@ void ToolBarManager::setupMenuBar()
         menuBarLeftAreaWidget->setObjectName(QStringLiteral("MenuBarLeftArea"));
         mb->setCornerWidget(menuBarLeftAreaWidget, Qt::TopLeftCorner);
         menuBarLeftAreaWidget->show();
+        auto* rightCornerHost = new QWidget(mb);
+        rightCornerHost->setObjectName(QStringLiteral("MenuBarRightCornerHost"));
+        auto* rightCornerLayout = new QHBoxLayout(rightCornerHost);
+        rightCornerLayout->setContentsMargins(0, 1, 6, 1);
+        rightCornerLayout->setSpacing(6);
+
         menuBarRightAreaWidget = new ToolBarAreaWidget(
-            mb,
+            rightCornerHost,
             ToolBarArea::RightMenuToolBarArea,
             hMenuBarRight,
             connParam,
             &menuBarTimer
         );
         menuBarRightAreaWidget->setObjectName(QStringLiteral("MenuBarRightArea"));
-        mb->setCornerWidget(menuBarRightAreaWidget, Qt::TopRightCorner);
+        rightCornerLayout->addWidget(menuBarRightAreaWidget);
+
+        auto* shellSwitchButton = new ShellSwitchButton(rightCornerHost);
+        rightCornerLayout->addWidget(shellSwitchButton);
+
+        mb->setCornerWidget(rightCornerHost, Qt::TopRightCorner);
         menuBarRightAreaWidget->show();
+        shellSwitchButton->show();
+        rightCornerHost->show();
     }
 }
 
@@ -686,128 +737,135 @@ void ToolBarManager::setup(ToolBarItem* toolBarItems)
         return;  // empty menu bar
     }
 
-    QPointer<QWidget> actionWidget = createActionWidget();
+    {
+        Base::StateLocker guard(_inSetup);
 
-    saveState();
-    this->toolbarNames.clear();
+        QPointer<QWidget> actionWidget = createActionWidget();
 
-    int max_width = getMainWindow()->width();
-    int top_width = 0;
+        saveState();
+        this->toolbarNames.clear();
 
-    bool nameAsToolTip = App::GetApplication()
-                             .GetUserParameter()
-                             .GetGroup("BaseApp")
-                             ->GetGroup("Preferences")
-                             ->GetGroup("MainWindow")
-                             ->GetBool("ToolBarNameAsToolTip", true);
+        int max_width = getMainWindow()->width();
+        int top_width = 0;
 
-    QList<ToolBarItem*> items = toolBarItems->getItems();
-    QList<ToolBar*> toolbars = toolBars();
+        bool nameAsToolTip = App::GetApplication()
+                                 .GetUserParameter()
+                                 .GetGroup("BaseApp")
+                                 ->GetGroup("Preferences")
+                                 ->GetGroup("MainWindow")
+                                 ->GetBool("ToolBarNameAsToolTip", true);
 
-    for (ToolBarItem* it : items) {
-        // search for the toolbar
-        QString name = QString::fromUtf8(it->command().c_str());
-        this->toolbarNames << name;
-        ToolBar* toolbar = findToolBar(toolbars, name);
-        std::string toolbarName = it->command();
-        bool toolbar_added = false;
+        QList<ToolBarItem*> items = toolBarItems->getItems();
+        QList<ToolBar*> toolbars = toolBars();
 
-        if (!toolbar) {
-            toolbar = new ToolBar(getMainWindow());
-            toolbar->setWindowTitle(QApplication::translate("Workbench", toolbarName.c_str()));
-            toolbar->setObjectName(name);
+        for (ToolBarItem* it : items) {
+            // search for the toolbar
+            QString name = QString::fromUtf8(it->command().c_str());
+            this->toolbarNames << name;
+            ToolBar* toolbar = findToolBar(toolbars, name);
+            std::string toolbarName = it->command();
+            bool toolbar_added = false;
 
-            getMainWindow()->addToolBar(toolbar);
-            setToolBarIconSize(toolbar);
+            if (!toolbar) {
+                toolbar = new ToolBar(getMainWindow());
+                toolbar->setWindowTitle(QApplication::translate("Workbench", toolbarName.c_str()));
+                toolbar->setObjectName(name);
 
-            if (nameAsToolTip) {
-                auto tooltip = QChar::fromLatin1('[')
-                    + QApplication::translate("Workbench", toolbarName.c_str())
-                    + QChar::fromLatin1(']');
-                toolbar->setToolTip(tooltip);
+                getMainWindow()->addToolBar(toolbar);
+                setToolBarIconSize(toolbar);
+
+                if (nameAsToolTip) {
+                    auto tooltip = QChar::fromLatin1('[')
+                        + QApplication::translate("Workbench", toolbarName.c_str())
+                        + QChar::fromLatin1(']');
+                    toolbar->setToolTip(tooltip);
+                }
+                toolbar_added = true;
             }
-            toolbar_added = true;
-        }
-        else {
-            int index = toolbars.indexOf(toolbar);
-            toolbars.removeAt(index);
-        }
-
-        bool visible = false;
-
-        // If visibility policy is custom, the toolbar is initialised as not visible, and the
-        // toggleViewAction to control its visibility is not visible either.
-        //
-        // Both are managed under the responsibility of the client code
-        if (it->visibilityPolicy != ToolBarItem::DefaultVisibility::Unavailable) {
-            bool defaultvisibility = it->visibilityPolicy == ToolBarItem::DefaultVisibility::Visible;
-
-            visible = hPref->GetBool(toolbarName.c_str(), defaultvisibility);
-
-            // Enable automatic handling of visibility via, for example, (contextual) menu
-            toolbar->toggleViewAction()->setVisible(true);
-        }
-        else {
-            // ToolBarItem::DefaultVisibility::Unavailable
-            // Prevent that the action to show/hide a toolbar appears on the (contextual) menus.
-            // This is also managed by the client code for a toolbar with custom policy
-            toolbar->toggleViewAction()->setVisible(false);
-        }
-
-        // Initialise toolbar item visibility
-        toolbar->setVisible(visible);
-
-        // Store item visibility policy within the action
-        QAction* toggle = toolbar->toggleViewAction();
-        toggle->setProperty("DefaultVisibility", static_cast<int>(it->visibilityPolicy));
-
-        // setup the toolbar
-        setup(it, toolbar);
-        auto actions = toolbar->actions();
-        for (auto action : actions) {
-            actionWidget->addAction(action);
-        }
-
-        // try to add some breaks to avoid to have all toolbars in one line
-        // only account for visible toolbars: hidden ones occupy no row space
-        if (toolbar_added && visible) {
-            if (top_width > 0 && getMainWindow()->toolBarBreak(toolbar)) {
-                top_width = 0;
+            else {
+                int index = toolbars.indexOf(toolbar);
+                toolbars.removeAt(index);
             }
 
-            // the width() of a toolbar doesn't return useful results so we estimate
-            // its size by the number of buttons and the icon size
-            QList<QToolButton*> btns = toolbar->findChildren<QToolButton*>();
-            top_width += (btns.size() * toolbar->iconSize().width());
-            if (top_width > max_width) {
-                top_width = 0;
-                getMainWindow()->insertToolBarBreak(toolbar);
+            bool visible = false;
+
+            // If visibility policy is custom, the toolbar is initialised as not visible, and the
+            // toggleViewAction to control its visibility is not visible either.
+            //
+            // Both are managed under the responsibility of the client code
+            if (it->visibilityPolicy != ToolBarItem::DefaultVisibility::Unavailable) {
+                bool defaultvisibility = it->visibilityPolicy
+                    == ToolBarItem::DefaultVisibility::Visible;
+
+                visible = hPref->GetBool(toolbarName.c_str(), defaultvisibility);
+
+                // Enable automatic handling of visibility via, for example, (contextual) menu
+                toolbar->toggleViewAction()->setVisible(true);
+            }
+            else {
+                // ToolBarItem::DefaultVisibility::Unavailable
+                // Prevent that the action to show/hide a toolbar appears on the (contextual) menus.
+                // This is also managed by the client code for a toolbar with custom policy
+                toolbar->toggleViewAction()->setVisible(false);
+            }
+
+            // Initialise toolbar item visibility
+            setToolBarVisible(toolbar, visible);
+
+            // Store item visibility policy within the action
+            QAction* toggle = toolbar->toggleViewAction();
+            toggle->setProperty("DefaultVisibility", static_cast<int>(it->visibilityPolicy));
+
+            // setup the toolbar
+            setup(it, toolbar);
+            auto actions = toolbar->actions();
+            for (auto action : actions) {
+                actionWidget->addAction(action);
+            }
+
+            // try to add some breaks to avoid to have all toolbars in one line
+            // only account for visible toolbars: hidden ones occupy no row space
+            if (toolbar_added && visible) {
+                if (top_width > 0 && getMainWindow()->toolBarBreak(toolbar)) {
+                    top_width = 0;
+                }
+
+                // the width() of a toolbar doesn't return useful results so we estimate
+                // its size by the number of buttons and the icon size
+                QList<QToolButton*> btns = toolbar->findChildren<QToolButton*>();
+                top_width += (btns.size() * toolbar->iconSize().width());
+                if (top_width > max_width) {
+                    top_width = 0;
+                    getMainWindow()->insertToolBarBreak(toolbar);
+                }
             }
         }
+        // hide all unneeded toolbars
+        for (QToolBar* it : std::as_const(toolbars)) {
+            // make sure that the main window has the focus when hiding the toolbar with
+            // the combo box inside
+            QWidget* fw = QApplication::focusWidget();
+            while (fw && !fw->isWindow()) {
+                if (fw == it) {
+                    getMainWindow()->setFocus();
+                    break;
+                }
+                fw = fw->parentWidget();
+            }
+            // ignore toolbars which do not belong to the previously active workbench
+            // QByteArray toolbarName = it->objectName().toUtf8();
+            if (!it->toggleViewAction()->isVisible()) {
+                continue;
+            }
+            // hPref->SetBool(toolbarName.constData(), it->isVisible());
+            setToolBarVisible(it, false);
+            it->toggleViewAction()->setVisible(false);
+        }
+
+        setMovable(!areToolBarsLocked());
     }
-    // hide all unneeded toolbars
-    for (QToolBar* it : std::as_const(toolbars)) {
-        // make sure that the main window has the focus when hiding the toolbar with
-        // the combo box inside
-        QWidget* fw = QApplication::focusWidget();
-        while (fw && !fw->isWindow()) {
-            if (fw == it) {
-                getMainWindow()->setFocus();
-                break;
-            }
-            fw = fw->parentWidget();
-        }
-        // ignore toolbars which do not belong to the previously active workbench
-        // QByteArray toolbarName = it->objectName().toUtf8();
-        if (!it->toggleViewAction()->isVisible()) {
-            continue;
-        }
-        // hPref->SetBool(toolbarName.constData(), it->isVisible());
-        it->hide();
-        it->toggleViewAction()->setVisible(false);
-    }
 
-    setMovable(!areToolBarsLocked());
+    signalSetupFinished();
 }
 
 void ToolBarManager::setup(ToolBarItem* item, QToolBar* toolbar) const
@@ -871,7 +929,7 @@ void ToolBarManager::saveState() const
             }
 
             QByteArray toolbarName = toolbar->objectName().toUtf8();
-            hPref->SetBool(toolbarName.constData(), toolbar->isVisible());
+            hPref->SetBool(toolbarName.constData(), isToolBarVisible(toolbar));
         }
     }
 }
@@ -887,7 +945,10 @@ void ToolBarManager::restoreState() const
         if (toolbar) {
             QByteArray toolbarName = toolbar->objectName().toUtf8();
             if (getToolbarPolicy(toolbar) != ToolBarItem::DefaultVisibility::Unavailable) {
-                toolbar->setVisible(hPref->GetBool(toolbarName.constData(), toolbar->isVisible()));
+                _presenter->setToolBarVisible(
+                    toolbar,
+                    hPref->GetBool(toolbarName.constData(), isToolBarVisible(toolbar))
+                );
             }
 
             int idx = hStatusBar->GetInt(toolbarName, -1);
@@ -1038,7 +1099,7 @@ bool ToolBarManager::addToolBarToArea(QObject* source, QMouseEvent* ev)
                 getMainWindow()->removeToolBar(tb);
                 tb->setOrientation(Qt::Horizontal);
                 lastArea->insertWidget(tbIndex, tb);
-                tb->setVisible(true);
+                ToolBarManager::getInstance()->setToolBarVisible(tb, true);
                 lastArea = nullptr;
             }
 
@@ -1070,7 +1131,7 @@ bool ToolBarManager::showContextMenu(QObject* source)
 
     auto addMenuVisibleItem = [&](QToolBar* toolbar, int, ToolBarAreaWidget*) {
         auto action = toolbar->toggleViewAction();
-        if ((action->isVisible() || toolbar->isVisible()) && action->text().size()) {
+        if ((action->isVisible() || isToolBarVisible(toolbar)) && action->text().size()) {
             action->setVisible(true);
             menu.addAction(action);
         }
@@ -1294,15 +1355,9 @@ void ToolBarManager::setState(const QString& name, State state)
         }
     };
 
-    auto showhide = [visibility](QToolBar* toolbar, ToolBarItem::DefaultVisibility policy) {
+    auto showhide = [this, visibility](QToolBar* toolbar, ToolBarItem::DefaultVisibility policy) {
         auto show = visibility(policy == ToolBarItem::DefaultVisibility::Visible);
-
-        if (show) {
-            toolbar->show();
-        }
-        else {
-            toolbar->hide();
-        }
+        setToolBarVisible(toolbar, show);
     };
 
     QToolBar* tb = findToolBar(toolBars(), name);
@@ -1312,7 +1367,7 @@ void ToolBarManager::setState(const QString& name, State state)
 
         if (state == State::RestoreDefault) {
             if (policy == ToolBarItem::DefaultVisibility::Unavailable) {
-                tb->hide();
+                setToolBarVisible(tb, false);
                 tb->toggleViewAction()->setVisible(false);
             }
             else {
@@ -1330,23 +1385,94 @@ void ToolBarManager::setState(const QString& name, State state)
                 || policy == ToolBarItem::DefaultVisibility::Unavailable
             );
 
-            if (show) {
-                tb->show();
-            }
-            else {
-                tb->hide();
-            }
+            setToolBarVisible(tb, show);
         }
         else if (state == State::ForceHidden) {
             tb->toggleViewAction()->setVisible(false);  // not visible in context menus
-            tb->hide();                                 // toolbar not visible
+            setToolBarVisible(tb, false);               // toolbar not visible
         }
         else if (state == State::SaveState && tb->toggleViewAction()->isVisible()) {
             // Unavailable toolbars are hidden by the context, not by the user.
-            auto show = tb->isVisible();
+            auto show = isToolBarVisible(tb);
             saveVisibility(show, policy);
         }
     }
+}
+
+std::vector<ToolbarSnapshot> ToolBarManager::toolbarSnapshots() const
+{
+    std::vector<ToolbarSnapshot> snapshots;
+    QList<ToolBar*> managed = toolBars();
+    if (managed.isEmpty()) {
+        return snapshots;
+    }
+
+    CommandManager& cmdMgr = Application::Instance->commandManager();
+    auto buildSnapshot = [this, &cmdMgr](const ToolBar* bar) {
+        ToolbarSnapshot snap;
+        snap.name = bar->objectName();
+        snap.title = bar->windowTitle();
+        snap.policy = getToolbarPolicy(bar);
+        if (auto* toggle = bar->toggleViewAction()) {
+            snap.available = toggle->isVisible();
+        }
+        snap.visible = isToolBarVisible(bar);
+
+        const QList<QAction*> actions = bar->actions();
+        snap.entries.reserve(static_cast<std::size_t>(actions.size()));
+        for (int i = 0; i < actions.size(); ++i) {
+            QAction* act = actions[i];
+            ToolbarEntrySnapshot entry;
+            entry.actionIndex = i;
+            if (act->isSeparator()) {
+                entry.kind = ToolbarEntrySnapshot::Kind::Separator;
+            }
+            else {
+                auto* wa = qobject_cast<QWidgetAction*>(act);
+                if (wa && qobject_cast<ToolBarGrip*>(wa->defaultWidget()) != nullptr) {
+                    continue;
+                }
+                const QString cmdName = act->data().toString();
+                const QByteArray cmdLatin1 = cmdName.toLatin1();
+                if (!cmdLatin1.isEmpty()
+                    && cmdMgr.getCommandByName(cmdLatin1.constData()) != nullptr) {
+                    entry.kind = ToolbarEntrySnapshot::Kind::Command;
+                    entry.commandName = cmdName;
+                    entry.actionText = act->text();
+                }
+                else if (wa && wa->defaultWidget() != nullptr) {
+                    entry.kind = ToolbarEntrySnapshot::Kind::ForeignWidget;
+                    entry.actionText = act->text();
+                }
+                else {
+                    entry.kind = ToolbarEntrySnapshot::Kind::ForeignAction;
+                    entry.actionText = act->text();
+                }
+            }
+            snap.entries.push_back(std::move(entry));
+        }
+        return snap;
+    };
+
+    snapshots.reserve(static_cast<std::size_t>(toolbarNames.size()));
+    for (const QString& name : toolbarNames) {
+        if (ToolBar* bar = findToolBar(managed, name)) {
+            snapshots.push_back(buildSnapshot(bar));
+            managed.removeOne(bar);
+        }
+    }
+
+    auto* sb = getMainWindow() ? getMainWindow()->statusBar() : nullptr;
+    for (const ToolBar* bar : std::as_const(managed)) {
+        if (sb && bar->parentWidget() == sb) {
+            continue;
+        }
+        if (auto* toggle = bar->toggleViewAction(); toggle && toggle->isVisible()) {
+            snapshots.push_back(buildSnapshot(bar));
+        }
+    }
+
+    return snapshots;
 }
 
 #include "moc_ToolBarManager.cpp"

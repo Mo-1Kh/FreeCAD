@@ -58,6 +58,7 @@
 #include "NaviCube.h"
 #include "OverlayParams.h"
 #include "OverlayWidgets.h"
+#include "Shell/ShellManager.h"
 #include "TaskView/TaskView.h"
 #include "Tree.h"
 #include "TreeParams.h"
@@ -213,12 +214,7 @@ struct OverlayInfo
         tabWidget->setObjectName(QString::fromUtf8(name));
         tabWidget->getProxyWidget()->setObjectName(tabWidget->objectName() + QStringLiteral("Proxy"));
         tabWidget->setMovable(true);
-        hGrp = App::GetApplication()
-                   .GetUserParameter()
-                   .GetGroup("BaseApp")
-                   ->GetGroup("MainWindow")
-                   ->GetGroup("DockWindows")
-                   ->GetGroup(name);
+        hGrp = ShellManager::instance()->dockWindowsGroup()->GetGroup(name);
         conn = App::GetApplication().GetUserParameter().signalParamChanged.connect(
             [this](ParameterGrp* Param, ParameterGrp::ParamType, const char* Name, const char*) {
                 if (hGrp == Param && Name && !tabWidget->isSaving()) {
@@ -2245,6 +2241,16 @@ bool OverlayManager::isUnderOverlay() const
 void OverlayManager::save()
 {
     d->save();
+}
+
+void OverlayManager::updateParameterGroup()
+{
+    ParameterGrp::handle dockGrp = ShellManager::instance()->dockWindowsGroup();
+    for (OverlayInfo* info : d->_overlayInfos) {
+        if (info) {
+            info->hGrp = dockGrp->GetGroup(info->name);
+        }
+    }
 }
 
 void OverlayManager::restore()
